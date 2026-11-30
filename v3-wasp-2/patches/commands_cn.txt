@@ -1,0 +1,23 @@
+# voice_pet2 MultiNet7 命令词表
+# 放置路径：managed_components/espressif__esp-sr/model/multinet_model/fst/commands_cn.txt
+# 说明：managed_components/ 被 .gitignore 忽略，所以这里放一份备份。
+# 第一次 clone 后跑 bash scripts/prepare.sh 自动 copy 到正确位置。
+# 修改了命令词后必须 rm -rf build/srmodels 再 build 才能触发重新打包 srmodels.bin
+1,jiang ge xiao hua
+2,pai zhao
+3,da kai deng
+4,guan bi deng
+5,liao liao tian
+6,jin tian tian qi zen me yang
+7,xian zai ji dian le
+8,jiang ge gu shi
+9,kua kua wo
+10,ni shi shei
+11,wo you dian lei
+12,wan an
+13,xie xie ni
+14,pai zhang zhao pian
+15,kai deng
+16,ba deng da kai
+17,guan deng
+18,ba deng guan diao

@@ -1,0 +1,6 @@
+# Applied last, after the recovery adapter's defaults, because the retained
+# bootloader still has to fit its fixed 24 KiB window (0x2000..0x8000). The
+# Mosaico boot splash plus IDF 6.2 with the current toolchain needs ~288 bytes
+# more than ERROR-level boot logs leave. Normal applications never reflash the
+# bootloader, and Recovery covers post-boot diagnostics, so drop its logs.
+CONFIG_BOOTLOADER_LOG_LEVEL_NONE=y

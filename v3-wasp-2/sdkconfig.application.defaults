@@ -1,0 +1,27 @@
+# Keep the OTA writer only in the retained factory Recovery image. The normal
+# application exposes the enter-Recovery RPC through iris_ota_support_start().
+# CONFIG_ESP_IRIS_OTA is not set
+CONFIG_ESP_IRIS_USB_PRODUCT="ESP-Iris Mosaico voice_pet2"
+CONFIG_ESP_IRIS_HEALTH_TIMEOUT_MS=45000
+
+# The PET board keeps Wi-Fi, GSP and ESP-SR resident; internal RAM is the only
+# really scarce resource. Let mbedtls allocate TLS session buffers from PSRAM
+# and shrink them to the minimum outside the handshake.
+CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
+CONFIG_MBEDTLS_DYNAMIC_BUFFER=y
+
+# Hold Wi-Fi RX buffers small enough to keep internal RAM free for TLS and the
+# render pipeline. The BA window must not exceed 2 * RX buffer count.
+CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=10
+CONFIG_ESP_WIFI_RX_BA_WIN=2
+CONFIG_WIFI_RMT_STATIC_RX_BUFFER_NUM=10
+CONFIG_LWIP_TCP_OOSEQ_MAX_PBUFS=4
+
+# SNTP needs at least two server slots for the fallback ntp.aliyun.com; pool.ntp.org
+# alone is occasionally unreachable from some mainland ISPs.
+CONFIG_LWIP_SNTP_MAX_SERVERS=2
+
+# Cache HTTP response headers so we can harvest the server Date from the
+# LLM round-trip and set the local clock. Home Wi-Fi commonly blocks UDP 123,
+# so SNTP cannot sync; but HTTPS 443 is the same pipe we already rely on.
+CONFIG_ESP_HTTP_CLIENT_SAVE_RESPONSE_HEADERS=y
