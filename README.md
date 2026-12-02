@@ -28,10 +28,11 @@ A slow, clingy, sleepy translucent jelly ghost living on ESP32-S31.
 | **v1.0.0** | 星芽小屋 · 果冻幽灵桌宠 | 仓库根目录（`firmware/`、`docs/`） | 1.0.0 | ESP-IDF 6.1.1 / LVGL 9.6 | MIT | 属性养成 + 接星星游戏 + 光敏睡眠 |
 | **v2.0.0** | Desk Pet · 属性养成 + 泡泡游戏 | [`v2-desk-pet/`](v2-desk-pet/) | 1.0.0（该谱系首个固件） | ESP-IDF 6.2.0 / LVGL 9.5 | Apache-2.0 | 养成系统 + 泡泡小游戏 |
 | **v3.0.0** | Wasp-2 · 语音交互桌宠 | [`v3-wasp-2/`](v3-wasp-2/) | 1.0.0（该谱系首个固件） | ESP-IDF 6.2 / ESP-GSP | Apache-2.0 | **语音聊天（大模型）+ 拍照（左槽相机）+ 开关灯（右槽互动板）** |
+| **v4.0.0** | **团团** · 语音桌宠 | [`v4-tuantuan/`](v4-tuantuan/) | 1.0.0（该谱系首个固件） | ESP-IDF 6.2 / ESP-GSP | Apache-2.0 | **语音对话 + 中文气泡显示 + 拍照上屏（触摸返回）+ 灯光控制**；配套 Python 主机服务（faster-whisper ASR + DeepSeek） |
 
 - 三版共享硬件（ESP-Mosaico / ESP32-S31），但**不是同一固件的升级关系**：v3 用 ESP-GSP 而非 LVGL，加了离线语音（WakeNet9 + MultiNet7），固件互不兼容，烧录前请先确认目标版本。
 - v3 的 submodule 依赖（esp-mosaico-bsp、esp-mosaico-utils）声明在仓库根 `.gitmodules`，clone 时请用 `--recursive`。
-- 本 README 以下内容描述 **v1.0.0 星芽小屋**。v2 见 [`v2-desk-pet/README.md`](v2-desk-pet/README.md)，v3 见 [`v3-wasp-2/README.md`](v3-wasp-2/README.md)。
+- 本 README 以下内容描述 **v1.0.0 星芽小屋**。v2 见 [`v2-desk-pet/README.md`](v2-desk-pet/README.md)，v3 见 [`v3-wasp-2/README.md`](v3-wasp-2/README.md)，v4 见 [`v4-tuantuan/README.md`](v4-tuantuan/README.md)。
 
 ---
 
