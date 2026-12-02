@@ -4,3 +4,9 @@
 [submodule "v3-wasp-2/submodule/esp-mosaico-utils"]
 	path = v3-wasp-2/submodule/esp-mosaico-utils
 	url = https://github.com/esp-mosaico/esp-mosaico-utils
+[submodule "v4-tuantuan/submodule/esp-mosaico-bsp"]
+	path = v4-tuantuan/submodule/esp-mosaico-bsp
+	url = https://github.com/esp-mosaico/esp-mosaico-bsp
+[submodule "v4-tuantuan/submodule/esp-mosaico-utils"]
+	path = v4-tuantuan/submodule/esp-mosaico-utils
+	url = https://github.com/esp-mosaico/esp-mosaico-utils.git

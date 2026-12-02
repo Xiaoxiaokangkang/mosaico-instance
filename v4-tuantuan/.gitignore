@@ -1,0 +1,34 @@
+# Build outputs and downloaded dependencies
+build/
+build_*/
+build-*/
+cmake-build-*/
+managed_components/
+/dependencies.lock
+sdkconfig
+sdkconfig.old
+sdkconfig.local
+sdkconfig.local.*
+compile_commands.json
+CMakeFiles/
+CMakeCache.txt
+.ninja_*
+*.o
+*.obj
+*.elf
+*.map
+*.bin
+*.irisfw
+.gateway/
+.codex-runs/
+
+# Host service runtime data and secrets
+host/.venv/
+host/__pycache__/
+host/config.json
+host/photos/
+host/last-clip.wav
+
+# Editor / OS noise
+.DS_Store
+*.swp

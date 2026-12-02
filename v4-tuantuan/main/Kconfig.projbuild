@@ -1,0 +1,61 @@
+menu "DeskPet"
+
+    config DESKPET_HOST_NAME
+        string "Host service mDNS name"
+        default "deskpet-host.local"
+        help
+            Bonjour name of the Mac running deskpet-host. Read it with
+            `scutil --get LocalHostName` and append .local. Using the name
+            instead of an address survives DHCP changes.
+
+    config DESKPET_HOST_IP_FALLBACK
+        string "Fallback host IPv4 (used when mDNS fails)"
+        default ""
+        help
+            Leave empty to rely on mDNS only. Many routers drop multicast
+            between wireless clients, which breaks mDNS; set this address in
+            that case, e.g. "192.168.1.50".
+
+    config DESKPET_SELFTEST
+        bool "Run a hardware self-test at boot (LED + photo)"
+        default n
+        help
+            Paints the LEDs blue and captures one photo right after start so
+            the action path can be verified without speaking.
+
+    config DESKPET_PHOTO_SHOW
+        bool "Display the captured photo on screen"
+        default y
+        help
+            Off = capture and encode only. Used to bisect capture problems
+            from display-pipeline problems.
+
+    config DESKPET_HOST_PORT
+        int "Host service port"
+        default 8787
+        range 1 65535
+
+    config DESKPET_USE_STATIC_IP
+        bool "Use a static IPv4 address for the device"
+        default n
+        help
+            The router handed the device the same address as the Mac, which
+            makes any host connection loop back. Pin the device to an address
+            outside the DHCP pool until the lease conflict is resolved.
+
+    config DESKPET_STATIC_IP
+        string "Device static IPv4"
+        depends on DESKPET_USE_STATIC_IP
+        default ""
+
+    config DESKPET_STATIC_NETMASK
+        string "Device static netmask"
+        depends on DESKPET_USE_STATIC_IP
+        default "255.255.254.0"
+
+    config DESKPET_STATIC_GATEWAY
+        string "Device static gateway"
+        depends on DESKPET_USE_STATIC_IP
+        default "192.168.1.1"
+
+endmenu

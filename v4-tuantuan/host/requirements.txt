@@ -1,0 +1,5 @@
+faster-whisper>=1.2
+numpy>=1.26
+# faster-whisper 1.2.1 passes metadata_errors to PyAV, which PyAV 13+ removed.
+# We decode WAV ourselves, so PyAV is not exercised; do not pin av<13 (no
+# Python 3.13 wheels).

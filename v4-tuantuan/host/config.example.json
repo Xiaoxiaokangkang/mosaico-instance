@@ -1,0 +1,29 @@
+{
+  "llm": {
+    "base_url": "https://api.deepseek.com",
+    "api_key": "REPLACE_WITH_YOUR_DEEPSEEK_KEY",
+    "model": "deepseek-chat",
+    "temperature": 0.8,
+    "max_tokens": 400,
+    "timeout_s": 60
+  },
+  "asr": {
+    "engine": "faster-whisper",
+    "model": "small",
+    "language": "zh",
+    "device": "cpu",
+    "compute_type": "int8"
+  },
+  "tts": {
+    "enabled": true,
+    "voice": "Tingting",
+    "sample_rate": 24000
+  },
+  "server": {
+    "host": "0.0.0.0",
+    "port": 8787
+  },
+  "pet": {
+    "name": "团团"
+  }
+}
