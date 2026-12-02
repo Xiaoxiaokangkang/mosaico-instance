@@ -28,8 +28,58 @@ static const char *TAG = "assistant";
 
 /* Opened from app_main before the display/network stack so the slot is claimed
  * before the module manager's probe cycle takes it. */
+/* The camera driver releases resources behind our back (frame timeout, module
+ * lease reclaim), so the state has to be explicit. A bare handle + "open" flag
+ * drifts out of sync and we end up calling into freed memory. */
+typedef enum {
+    CAM_STATE_ABSENT = 0,   /* no handle */
+    CAM_STATE_CREATED,      /* handle valid, video device not open */
+    CAM_STATE_OPENED,       /* handle valid, device open, stream stopped */
+    CAM_STATE_STREAMING,    /* handle valid and delivering frames */
+} cam_state_t;
+
 static mosaico_camera_handle_t s_camera;
-static bool s_camera_open;
+static cam_state_t s_cam_state;
+
+static void camera_release(void);
+
+/* A call was rejected (ESP_ERR_INVALID_ARG also happens for a closed device
+ * fd, not only for a freed handle). Release everything so the module lease is
+ * returned; a bare pointer reset would strand the left slot until reboot. */
+static void camera_abort(const char *where)
+{
+    ESP_LOGW(TAG, "camera call rejected in %s; releasing the handle", where);
+    camera_release();
+}
+
+/* Graceful teardown. This is the ONLY place that gives the module lease back:
+ * dropping the pointer without del() leaves the left slot claimed and every
+ * later mosaico_camera_new() fails with "Claim camera subboard failed". */
+static void camera_release(void)
+{
+    if (s_camera == NULL) {
+        s_cam_state = CAM_STATE_ABSENT;
+        return;
+    }
+    if (s_cam_state == CAM_STATE_STREAMING) {
+        mosaico_camera_stop_stream(s_camera);
+        s_cam_state = CAM_STATE_OPENED;
+    }
+    if (s_cam_state >= CAM_STATE_OPENED) {
+        if (mosaico_camera_close(s_camera) == ESP_OK) {
+            s_cam_state = CAM_STATE_CREATED;
+        }
+    }
+    if (mosaico_camera_del(s_camera) == ESP_OK) {
+        s_camera = NULL;
+        s_cam_state = CAM_STATE_ABSENT;
+    } else {
+        /* Resources still held: keep the handle so a later attempt can retry
+         * instead of leaking the lease forever. */
+        ESP_LOGE(TAG, "camera delete deferred; keeping the handle");
+        s_cam_state = CAM_STATE_CREATED;
+    }
+}
 
 #define RECORD_SAMPLE_RATE 16000
 #define RECORD_CHANNELS    1
@@ -201,9 +251,7 @@ static esp_err_t record_clip(struct app_assistant *state, uint8_t **out_wav,
 static mosaico_interact_handle_t ensure_interact(struct app_assistant *state)
 {
     if (state->camera != NULL) {
-        mosaico_camera_stop_stream(state->camera);
-        mosaico_camera_close(state->camera);
-        mosaico_camera_del(state->camera);
+        camera_release();
         state->camera = NULL;
     }
     if (state->interact != NULL) {
@@ -336,12 +384,16 @@ static void uyvy_to_rgb565(const uint8_t *src, size_t stride, int width, int hei
     const int y0 = (height - crop) / 2;
     const uint32_t step = ((uint32_t)crop << 16) / (uint32_t)side;
 
+    /* The module sits rotated in its slot, so the shot is displayed rotated 90
+     * degrees counter-clockwise: output row `oy` comes from the source column
+     * `side-1-oy`, and output column `ox` becomes the source row `ox`. The crop
+     * is square, so the rotation needs no letterboxing or re-scaling. */
     for (int oy = 0; oy < side; ++oy) {
-        const int sy = y0 + (int)((step * (uint32_t)oy) >> 16);
-        const uint8_t *row = src + (size_t)sy * stride;
+        const int sx = x0 + (int)((step * (uint32_t)(side - 1 - oy)) >> 16);
+        const uint8_t *column = src + (size_t)(sx & ~1) * 2;
         for (int ox = 0; ox < side; ++ox) {
-            const int sx = x0 + (int)((step * (uint32_t)ox) >> 16);
-            const uint8_t *p = row + (size_t)(sx & ~1) * 2;
+            const int sy = y0 + (int)((step * (uint32_t)ox) >> 16);
+            const uint8_t *p = column + (size_t)sy * stride;
             const int y = (sx & 1) ? p[3] : p[1];
             const int u = (int)p[0] - 128;
             const int v = (int)p[2] - 128;
@@ -357,52 +409,21 @@ static void uyvy_to_rgb565(const uint8_t *src, size_t stride, int width, int hei
     }
 }
 
-static void uyvy_to_rgb888(const uint8_t *src, size_t stride, int width, int height,
-                           uint8_t *dst, int side)
-{
-    const int crop = width < height ? width : height;
-    const int x0 = (width - crop) / 2;
-    const int y0 = (height - crop) / 2;
-    const uint32_t step = ((uint32_t)crop << 16) / (uint32_t)side;
-
-    for (int oy = 0; oy < side; ++oy) {
-        const int sy = y0 + (int)((step * (uint32_t)oy) >> 16);
-        const uint8_t *row = src + (size_t)sy * stride;
-        for (int ox = 0; ox < side; ++ox) {
-            const int sx = x0 + (int)((step * (uint32_t)ox) >> 16);
-            const uint8_t *p = row + (size_t)(sx & ~1) * 2;
-            const int y = (sx & 1) ? p[3] : p[1];
-            const int u = (int)p[0] - 128;
-            const int v = (int)p[2] - 128;
-            int r = y + ((1436 * v) >> 10);
-            int g = y - ((352 * u + 731 * v) >> 10);
-            int b = y + ((1815 * u) >> 10);
-            r = r < 0 ? 0 : (r > 255 ? 255 : r);
-            g = g < 0 ? 0 : (g > 255 ? 255 : g);
-            b = b < 0 ? 0 : (b > 255 ? 255 : b);
-            uint8_t *out = dst + ((size_t)oy * side + ox) * 3;
-            out[0] = (uint8_t)r;
-            out[1] = (uint8_t)g;
-            out[2] = (uint8_t)b;
-        }
-    }
-}
-
 /* The module keeps the V4L2 device registered across handle lifetimes, so
  * creating/destroying one per shot collides with itself. Open once, keep the
  * stream running, and dequeue a single frame per photo. */
 esp_err_t app_assistant_camera_preinit(void)
 {
     if (s_camera != NULL) {
-        return s_camera_open ? ESP_OK : ESP_FAIL;
+        return s_cam_state >= CAM_STATE_OPENED ? ESP_OK : ESP_FAIL;
     }
     mosaico_camera_config_t config = MOSAICO_CAMERA_DEFAULT_CONFIG();
     config.frame_timeout_ms = 1200;
     config.buffer_count = 2;
 
-    /* Create the handle exactly once: close() leaves the V4L2 device registered,
-     * so re-creating a handle on the same slot double-registers it and the
-     * driver panics. */
+    /* Create the handle exactly once: close() leaves the V4L2 device
+     * registered, so re-creating on the same slot double-registers it and the
+     * driver asserts. */
     for (int attempt = 1; attempt <= 20; ++attempt) {
         esp_err_t err = mosaico_camera_new(&config, &s_camera);
         if (err == ESP_OK) {
@@ -416,51 +437,107 @@ esp_err_t app_assistant_camera_preinit(void)
         ESP_LOGE(TAG, "camera preinit: slot never became available");
         return ESP_FAIL;
     }
+    s_cam_state = CAM_STATE_CREATED;
 
-    for (int attempt = 1; attempt <= 3 && !s_camera_open; ++attempt) {
-        esp_err_t err = mosaico_camera_open(s_camera);
+    for (int attempt = 1; attempt <= 3 && s_cam_state < CAM_STATE_OPENED; ++attempt) {
+        const esp_err_t err = mosaico_camera_open(s_camera);
         ESP_LOGI(TAG, "camera preinit: open attempt %d -> %s", attempt,
                  esp_err_to_name(err));
-        if (err != ESP_OK) {
-            vTaskDelay(pdMS_TO_TICKS(300));
-            continue;
+        if (err == ESP_OK) {
+            s_cam_state = CAM_STATE_OPENED;
+            break;
         }
-        s_camera_open = true;
-        mosaico_camera_set_power_down(s_camera, false);
-        vTaskDelay(pdMS_TO_TICKS(100));
-        err = mosaico_camera_start_stream(s_camera);
-        ESP_LOGI(TAG, "camera preinit: stream -> %s", esp_err_to_name(err));
-        if (err != ESP_OK) {
-            /* Keep the handle and the open state: a later capture retries the
-             * stream instead of re-registering the device. */
+        if (err == ESP_ERR_INVALID_ARG) {
+            camera_abort("preinit open");
+            return err;
         }
+        vTaskDelay(pdMS_TO_TICKS(300));
     }
-    return s_camera_open ? ESP_OK : ESP_FAIL;
+    if (s_cam_state < CAM_STATE_OPENED) {
+        return ESP_FAIL;
+    }
+
+    mosaico_camera_set_power_down(s_camera, false);
+    vTaskDelay(pdMS_TO_TICKS(100));
+    const esp_err_t stream = mosaico_camera_start_stream(s_camera);
+    ESP_LOGI(TAG, "camera preinit: stream -> %s", esp_err_to_name(stream));
+    if (stream == ESP_OK) {
+        s_cam_state = CAM_STATE_STREAMING;
+    }
+    /* A failed stream start is not fatal: capture() retries it once. */
+    return ESP_OK;
 }
 
 static esp_err_t ensure_camera(struct app_assistant *state)
 {
     if (s_camera == NULL) {
-        if (app_assistant_camera_preinit() != ESP_OK && s_camera == NULL) {
+        const esp_err_t err = app_assistant_camera_preinit();
+        if (err != ESP_OK && s_camera == NULL) {
             return ESP_FAIL;
         }
     }
     if (s_camera == NULL) {
         return ESP_FAIL;
     }
-
-    if (!s_camera_open) {
+    if (s_cam_state < CAM_STATE_OPENED) {
         const esp_err_t err = mosaico_camera_open(s_camera);
         ESP_LOGI(TAG, "camera open retry -> %s", esp_err_to_name(err));
+        if (err == ESP_ERR_INVALID_ARG) {
+            camera_abort("open retry");
+            return err;
+        }
         if (err != ESP_OK) {
             return err;
         }
-        s_camera_open = true;
+        s_cam_state = CAM_STATE_OPENED;
         mosaico_camera_set_power_down(s_camera, false);
         vTaskDelay(pdMS_TO_TICKS(100));
     }
     state->camera = s_camera;
     return ESP_OK;
+}
+
+/* Bring the stream up, retrying once through a sensor power cycle. */
+static esp_err_t camera_ensure_streaming(void)
+{
+    if (s_cam_state == CAM_STATE_STREAMING) {
+        return ESP_OK;
+    }
+    esp_err_t err = mosaico_camera_start_stream(s_camera);
+    if (err == ESP_OK) {
+        s_cam_state = CAM_STATE_STREAMING;
+        return ESP_OK;
+    }
+    if (err == ESP_ERR_INVALID_ARG) {
+        camera_abort("start_stream");
+        return err;
+    }
+    if (err == ESP_ERR_INVALID_STATE) {
+        /* The driver closed the device underneath us: re-open on the next try. */
+        ESP_LOGW(TAG, "device closed; will re-open");
+        s_cam_state = CAM_STATE_CREATED;
+        return err;
+    }
+    ESP_LOGW(TAG, "stream start failed (%s); power-cycling the sensor",
+             esp_err_to_name(err));
+    mosaico_camera_stop_stream(s_camera);
+    mosaico_camera_set_power_down(s_camera, true);
+    vTaskDelay(pdMS_TO_TICKS(150));
+    mosaico_camera_set_power_down(s_camera, false);
+    vTaskDelay(pdMS_TO_TICKS(300));
+    err = mosaico_camera_start_stream(s_camera);
+    if (err == ESP_ERR_INVALID_ARG) {
+        camera_abort("start_stream retry");
+        return err;
+    }
+    if (err == ESP_ERR_INVALID_STATE) {
+        s_cam_state = CAM_STATE_CREATED;
+        return err;
+    }
+    if (err == ESP_OK) {
+        s_cam_state = CAM_STATE_STREAMING;
+    }
+    return err;
 }
 
 /* Canvas frames are borrowed: the renderer signals when it stopped using the
@@ -517,69 +594,63 @@ static esp_err_t capture_photo(struct app_assistant *state)
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
              (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_DMA));
-    /* One decoded 320x320 frame plus replacement headroom. */
+    /* One decoded 480x480 frame plus replacement headroom. */
     const size_t need = (size_t)side * side * 2 + (size_t)side * side / 2;
     if (!photo_cache_room(state, need)) {
         ESP_LOGE(TAG, "not enough contiguous PSRAM for a photo");
         return ESP_ERR_NO_MEM;
     }
 
+    /* Allocate the canvas BEFORE borrowing a frame: a failure afterwards would
+     * otherwise return without handing the frame back, permanently occupying
+     * one of the driver's two DMA buffers (the "second photo times out" bug). */
+    uint16_t *canvas = photo_canvas(state, side);
+    if (canvas == NULL) {
+        ESP_LOGE(TAG, "no memory for the %dx%d canvas", side, side);
+        return ESP_ERR_NO_MEM;
+    }
+
     esp_err_t err = ensure_camera(state);
     if (err != ESP_OK) {
+        ESP_LOGE(TAG, "camera unavailable: %s", esp_err_to_name(err));
+        return err;
+    }
+    err = camera_ensure_streaming();
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "camera stream unavailable: %s", esp_err_to_name(err));
         return err;
     }
 
-    /* Preinit may have claimed the slot without a usable stream. */
-    if (mosaico_camera_start_stream(state->camera) != ESP_OK) {
-        ESP_LOGW(TAG, "stream not running; retrying once");
-        mosaico_camera_stop_stream(state->camera);
-        vTaskDelay(pdMS_TO_TICKS(300));
-        mosaico_camera_start_stream(state->camera);
-    }
-
-
-    /* Get a frame, power-cycling the sensor once if it stays silent: a parked
-     * sensor still reports STREAMON success but never posts a buffer. */
+    /* Borrow exactly one frame. A rejected handle ends the attempt instead of
+     * being retried: the driver may already have freed it. */
     mosaico_camera_frame_t frame = {0};
-    esp_err_t frame_err = ESP_FAIL;
-    for (int round = 0; round < 2; ++round) {
-        for (int attempt = 0; attempt < 3; ++attempt) {
-            frame = (mosaico_camera_frame_t){0};
-            frame_err = mosaico_camera_get_frame(state->camera, &frame);
-            if (frame_err == ESP_OK && frame.data != NULL &&
-                frame.width > 0 && frame.height > 0) {
-                break;
-            }
-            ESP_LOGW(TAG, "frame attempt %d/%d: %s %ux%u", round + 1, attempt + 1,
-                     esp_err_to_name(frame_err), (unsigned)frame.width,
-                     (unsigned)frame.height);
-            vTaskDelay(pdMS_TO_TICKS(200));
-        }
-        if (frame_err == ESP_OK && frame.data != NULL) {
+    err = ESP_FAIL;
+    for (int attempt = 1; attempt <= 3; ++attempt) {
+        frame = (mosaico_camera_frame_t){0};
+        err = mosaico_camera_get_frame(s_camera, &frame);
+        if (err == ESP_OK && frame.data != NULL && frame.width > 0 && frame.height > 0) {
             break;
         }
-        if (round == 0) {
-            ESP_LOGW(TAG, "sensor silent; power-cycling it once");
-            mosaico_camera_stop_stream(state->camera);
-            mosaico_camera_set_power_down(state->camera, true);
-            vTaskDelay(pdMS_TO_TICKS(150));
-            mosaico_camera_set_power_down(state->camera, false);
-            vTaskDelay(pdMS_TO_TICKS(300));
-            if (mosaico_camera_start_stream(state->camera) != ESP_OK) {
-                ESP_LOGW(TAG, "restart stream after power cycle failed");
-            }
+        if (err == ESP_ERR_INVALID_ARG) {
+            camera_abort("get_frame");
+            return err;
         }
+        ESP_LOGW(TAG, "frame attempt %d/3: %s", attempt, esp_err_to_name(err));
+        vTaskDelay(pdMS_TO_TICKS(200));
     }
-    if (frame_err != ESP_OK || frame.data == NULL) {
-        return frame_err != ESP_OK ? frame_err : ESP_FAIL;
+    if (err != ESP_OK || frame.data == NULL || frame.width == 0 || frame.height == 0) {
+        return err != ESP_OK ? err : ESP_FAIL;
+    }
+
+    /* From here the frame is borrowed and must go back on every path. */
+    if (frame.size < (size_t)frame.width * 2) {
+        ESP_LOGE(TAG, "frame size looks wrong: %u", (unsigned)frame.size);
+        mosaico_camera_return_frame(s_camera, &frame);
+        return ESP_ERR_INVALID_SIZE;
     }
 
     /* The frame lives in PSRAM behind the data cache: without invalidation the
      * CPU reads stale cache lines (typically 0xFFFF, i.e. a white screen). */
-    if (frame.size < (size_t)frame.width * 2) {
-        ESP_LOGE(TAG, "frame size looks wrong: %u", (unsigned)frame.size);
-        return ESP_ERR_INVALID_SIZE;
-    }
     const esp_err_t sync = esp_cache_msync(
         (void *)frame.data, frame.size,
         ESP_CACHE_MSYNC_FLAG_DIR_M2C | ESP_CACHE_MSYNC_FLAG_INVALIDATE);
@@ -587,17 +658,14 @@ static esp_err_t capture_photo(struct app_assistant *state)
         ESP_LOGW(TAG, "frame cache invalidate failed: %s", esp_err_to_name(sync));
     }
 
-    size_t stride = frame.bytes_per_line ? frame.bytes_per_line : (size_t)frame.width * 2;
+    const size_t stride = frame.bytes_per_line ? frame.bytes_per_line
+                                               : (size_t)frame.width * 2;
     ESP_LOGI(TAG, "frame %ux%u fmt=0x%08x stride=%u", (unsigned)frame.width,
              (unsigned)frame.height, (unsigned)frame.pixel_format, (unsigned)stride);
-    uint16_t *canvas = photo_canvas(state, side);
-    if (canvas == NULL) {
-        ESP_LOGE(TAG, "no memory for the %dx%d canvas", side, side);
-        return ESP_ERR_NO_MEM;
-    }
     uyvy_to_rgb565(frame.data, stride, (int)frame.width, (int)frame.height,
                    canvas, side);
-    mosaico_camera_return_frame(state->camera, &frame);
+    /* Single return point for the borrowed frame, right after the copy. */
+    mosaico_camera_return_frame(s_camera, &frame);
 
     /* Sample the converted pixels so a blank frame is obvious in the log. */
     {
@@ -872,9 +940,7 @@ esp_err_t app_assistant_stop(app_assistant_handle_t *handle)
         vTaskDelay(pdMS_TO_TICKS(20));
     }
     if (state->camera != NULL) {
-        mosaico_camera_stop_stream(state->camera);
-        mosaico_camera_close(state->camera);
-        mosaico_camera_del(state->camera);
+        camera_release();
         state->camera = NULL;
     }
     if (state->interact != NULL) {
