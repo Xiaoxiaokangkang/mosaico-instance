@@ -21,7 +21,7 @@ A slow, clingy, sleepy translucent jelly ghost living on ESP32-S31.
 
 ## 版本 / Versions
 
-本仓库承载五条产品线的固件，**版本号不互通**，请按目录区分：
+本仓库承载六条产品线的固件，**版本号不互通**，请按目录区分：
 
 | 版本 | 产品 | 目录 | 固件版本 | 平台 | 许可 | 核心功能 |
 |---|---|---|---|---|---|---|
@@ -30,10 +30,11 @@ A slow, clingy, sleepy translucent jelly ghost living on ESP32-S31.
 | **v3.0.0** | Wasp-2 · 语音交互桌宠 | [`v3-wasp-2/`](v3-wasp-2/) | 1.0.0（该谱系首个固件） | ESP-IDF 6.2 / ESP-GSP | Apache-2.0 | **语音聊天（大模型）+ 拍照（左槽相机）+ 开关灯（右槽互动板）** |
 | **v4.0.0** | **团团** · 语音桌宠 | [`v4-tuantuan/`](v4-tuantuan/) | 1.0.0（该谱系首个固件） | ESP-IDF 6.2 / ESP-GSP | Apache-2.0 | **语音对话 + 中文气泡显示 + 拍照上屏（触摸返回）+ 灯光控制**；配套 Python 主机服务（faster-whisper ASR + DeepSeek） |
 | **v5.0.0** | **小智改造版** · 语音灯控桌宠 | [`v5-xiaozhi/`](v5-xiaozhi/) | 1.0.0（该谱系首个固件） | ESP-IDF 6.1 / [xiaozhi-esp32](https://github.com/78/xiaozhi-esp32) | Apache-2.0 | **基于小智开源固件改造，接入 xiaozhi.me 官方云端（无需自配大模型 API Key）；语音控制灯（开/关/8 色/彩虹）+ 拍照全屏上屏（逆时针 90°、AI 键返回）+ 闪光灯控制** |
+| **v6.0.0** | **小智改造版 · Mascot UI** | [`v6-mascot-ui/`](v6-mascot-ui/) | 1.1.0（小智谱系 UI 升级） | ESP-IDF 6.1 / [xiaozhi-esp32](https://github.com/78/xiaozhi-esp32) | Apache-2.0 | **在 V5 基础上把小智桌面 UI 从默认 robot emoji 换成自绘 Mascot 大眼萌系（圆脸 + 白圆眼 + 黑瞳孔 + 粉嘴 + 腮红）；表情随 emotion 字符串切换；每 3 秒眨眼一次；说话时嘴部动画；附 65 个预置唤醒词 + MultiNet 自定义拼音唤醒词说明** |
 
-- 五版共享硬件（ESP-Mosaico / ESP32-S31），但**不是同一固件的升级关系**：v3/v4 用 ESP-GSP 自配云端或离线语音，v5 直接用小智云端；固件互不兼容，烧录前请先确认目标版本。
+- 六版共享硬件（ESP-Mosaico / ESP32-S31），但**不是同一固件的升级关系**：v3/v4 用 ESP-GSP 自配云端或离线语音，v5/v6 直接用小智云端；固件互不兼容，烧录前请先确认目标版本。
 - v3 的 submodule 依赖（esp-mosaico-bsp、esp-mosaico-utils）声明在仓库根 `.gitmodules`，clone 时请用 `--recursive`。
-- 本 README 以下内容描述 **v1.0.0 星芽小屋**。v2 见 [`v2-desk-pet/README.md`](v2-desk-pet/README.md)，v3 见 [`v3-wasp-2/README.md`](v3-wasp-2/README.md)，v4 见 [`v4-tuantuan/README.md`](v4-tuantuan/README.md)，v5 见 [`v5-xiaozhi/README.md`](v5-xiaozhi/README.md)。
+- 本 README 以下内容描述 **v1.0.0 星芽小屋**。v2 见 [`v2-desk-pet/README.md`](v2-desk-pet/README.md)，v3 见 [`v3-wasp-2/README.md`](v3-wasp-2/README.md)，v4 见 [`v4-tuantuan/README.md`](v4-tuantuan/README.md)，v5 见 [`v5-xiaozhi/README.md`](v5-xiaozhi/README.md)，v6 见 [`v6-mascot-ui/README.md`](v6-mascot-ui/README.md)。
 
 ---
 
